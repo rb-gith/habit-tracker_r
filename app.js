@@ -118,17 +118,21 @@ function bestStreak(set) {
   }
   return best;
 }
-/* Share of days done in the last `days` days, counting only days since the habit started.
-   Today only counts once it is ticked, so mornings don't drag the rate down. */
-function rate(set, start, t, days) {
+/* Days done / days counted in the `days` days up to `t`, counting only days since the habit started.
+   The real today only counts once it is ticked, so mornings don't drag the rate down. */
+function rateCounts(set, start, t, days, today = todayKey()) {
   let done = 0, total = 0;
   for (let i = 0; i < days; i++) {
     const k = addDays(t, -i);
     if (k < start) break;
     if (set.has(k)) { done++; total++; }
-    else if (k !== t) total++;
+    else if (k !== today) total++;
   }
-  return total ? done / total : null;
+  return { done, total };
+}
+function rate(set, start, t, days) {
+  const c = rateCounts(set, start, t, days);
+  return c.total ? c.done / c.total : null;
 }
 
 /* ---------- Colors ---------- */
@@ -414,14 +418,15 @@ function trendSVG(hs, idx, t, weeks, W) {
 
   const series = hs.map(h => {
     const set = idx.get(h.id), start = startOf(h, set);
-    const vals = keys.map(k => k < start ? null : rate(set, start, k, 30));
+    const counts = keys.map(k => k < start ? null : rateCounts(set, start, k, 30, t));
+    const vals = counts.map(c => c && c.total ? c.done / c.total : null);
     let d = '', pen = false;
     vals.forEach((v, i) => {
       if (v == null) { pen = false; return; }
       d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
       pen = true;
     });
-    return { h, vals, d };
+    return { h, vals, counts, d };
   });
   for (const s of series) out += `<path class="series" d="${s.d}" style="stroke:${cVar(s.h)}"/>`;
 
@@ -496,7 +501,7 @@ function renderHistory() {
     </div>
     <div class="card-box">
       <h2>${tr('rateTitle')}</h2>
-      <p class="sub">${tr('rateSub')}</p>
+      <p class="sub">${tr('rateSub')}<br><small>${tr('rateNote')}</small></p>
       ${legend(hs)}
       ${trendSVG(hs, idx, t, ui.weeks, W)}
     </div>
@@ -539,7 +544,10 @@ function crossAt(e) {
     if (v != null) { c.setAttribute('cx', x(i)); c.setAttribute('cy', y(v)); }
   });
   const head = fmt(keys[i], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  showTip(`<div class="t-head">${head}</div>${series.map(s => tipRow(s.h, pct(s.vals[i]))).join('')}`, e.clientX, e.clientY);
+  showTip(`<div class="t-head">${head}</div>${series.map(s => {
+    const c = s.counts[i];
+    return tipRow(s.h, c && c.total ? `${pct(s.vals[i])} <small>(${tr('rateOf', c.done, c.total)})</small>` : pct(null));
+  }).join('')}`, e.clientX, e.clientY);
 }
 function onPointer(e) {
   const t = e.target;
